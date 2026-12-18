@@ -9,7 +9,6 @@ local lighting = game:GetService("Lighting")
 local players = game:GetService("Players")
 local starterGui = game:GetService("StarterGui")
 local replicatedStorage = game:GetService("ReplicatedStorage")
-local httpService = game:GetService("HttpService")
 local localPlayer = players.LocalPlayer
 
 local playerGui = localPlayer:WaitForChild("PlayerGui")
@@ -30,6 +29,7 @@ pcall(function()
 end)
 
 local LANG = "en"
+
 local STRINGS = {
   en = {
     welcome = "Welcome to Sskid Panel!\n\nNew UI, better scripts, and search.\n\n%d hub scripts loaded.",
@@ -42,7 +42,7 @@ local STRINGS = {
     playlist = "Playlist (%d tracks)",
     aboutTitle = "About Sskid Panel",
     aboutText = "Panel updated with %d hub scripts.\nType in the search box to filter by name or URL.",
-    version = "Sskid Panel v13.2 - %d hubs",
+    version = "Sskid Panel v12.1 - %d hubs",
     scripts = "Sskid Panel",
     hubLabel = "Sskid Panel - %d hubs",
     executing = "Executing",
@@ -80,7 +80,7 @@ local STRINGS = {
     playlist = "پلی‌لیست (%d آهنگ)",
     aboutTitle = "درباره پنل Sskid",
     aboutText = "پنل با %d اسکریپت هاب آپدیت شد.\nتوی باکس سرچ اسم یا URL تایپ کن تا فیلتر کنه.",
-    version = "پنل Sskid نسخه ۱۳.۲ - %d هاب",
+    version = "پنل Sskid نسخه ۱۲.۱ - %d هاب",
     scripts = "پنل Sskid",
     hubLabel = "پنل Sskid - %d هاب",
     executing = "در حال اجرا",
@@ -496,10 +496,13 @@ v5.currentUIScale = f12()
 v5.savedW = v5.panelW
 v5.savedH = v5.panelH
 
--- Movement
+-- ===== MOVEMENT STATE =====
 local movementState = {
-  flyActive = false, flyConn = nil, flyBodyVel = nil,
-  noclipActive = false, noclipConn = nil,
+  flyActive = false,
+  flyConn = nil,
+  flyBodyVel = nil,
+  noclipActive = false,
+  noclipConn = nil,
 }
 
 local function toggleFly()
@@ -568,8 +571,7 @@ local function setJump(value)
 end
 
 -- ===== TAG SYSTEM =====
-local TAG_PREFIX = "S"
-local TAG_SUFFIX = "T"
+local TAG_MARKER = "sskidteamtag_"
 local tagTextValue = "Sskid team"
 local tagEnabled = true
 
@@ -598,18 +600,9 @@ local function createTagGui(player)
   label.Parent = billboard
 end
 
-local function getAc6Remote()
-  for _, obj in ipairs(game:GetDescendants()) do
-    if obj:IsA("RemoteEvent") and obj.Name == "AC6_FE_Sounds" then
-      return obj
-    end
-  end
-  return nil
-end
-
 local function broadcastTag()
   if not tagEnabled then return end
-  local payload = TAG_PREFIX .. tostring(localPlayer.UserId) .. TAG_SUFFIX
+  local payload = TAG_MARKER .. tostring(localPlayer.UserId)
   pcall(function()
     local tcs = game:GetService("TextChatService")
     if tcs.ChatVersion == Enum.ChatVersion.TextChatService then
@@ -625,31 +618,27 @@ local function broadcastTag()
       if say then say:FireServer(payload, "All") end
     end
   end)
-  local ac6 = getAc6Remote()
-  if ac6 then
-    pcall(function()
-      ac6:FireServer("newSound", payload, workspace, "rbxassetid://9125402735", 0, 0, false)
-    end)
+  for _, obj in ipairs(game:GetDescendants()) do
+    if obj:IsA("RemoteEvent") and obj.Name == "AC6_FE_Sounds" then
+      pcall(function()
+        obj:FireServer("newSound", payload, workspace, "rbxassetid://9125402735", 1, 0, false)
+      end)
+      break
+    end
   end
 end
 
 local function startTagListener()
-  local function handleTagText(text)
-    if type(text) ~= "string" then return end
-    local match = string.match(text, "^S(%d+)T$")
-    if not match then return end
-    local id = tonumber(match)
-    if not id then return end
-    local p = players:GetPlayerByUserId(id)
-    if p and p ~= localPlayer then
-      createTagGui(p)
-    end
-  end
   pcall(function()
     local tcs = game:GetService("TextChatService")
     if tcs.ChatVersion == Enum.ChatVersion.TextChatService then
       tcs.MessageReceived:Connect(function(message)
-        if message.Text then handleTagText(message.Text) end
+        if message.Text and message.TextSource then
+          if string.find(message.Text, TAG_MARKER, 1, true) then
+            local p = players:GetPlayerByUserId(message.TextSource.UserId)
+            if p and p ~= localPlayer then createTagGui(p) end
+          end
+        end
       end)
     else
       local legacy = replicatedStorage:FindFirstChild("DefaultChatSystemChatEvents")
@@ -657,17 +646,24 @@ local function startTagListener()
       if onMsg then
         onMsg.OnClientEvent:Connect(function(data)
           if type(data) == "table" and type(data.Message) == "string" then
-            handleTagText(data.Message)
+            if string.find(data.Message, TAG_MARKER, 1, true) then
+              local p = players:FindFirstChild(data.FromSpeaker)
+              if p and p ~= localPlayer then createTagGui(p) end
+            end
           end
         end)
       end
     end
   end)
-  local function checkSound(obj)
-    if obj:IsA("Sound") then handleTagText(obj.Name) end
-  end
-  workspace.DescendantAdded:Connect(checkSound)
-  game.DescendantAdded:Connect(checkSound)
+  workspace.DescendantAdded:Connect(function(obj)
+    if obj:IsA("Sound") and string.find(obj.Name, TAG_MARKER, 1, true) then
+      local uid = tonumber(string.match(obj.Name, TAG_MARKER .. "(%d+)"))
+      if uid then
+        local p = players:GetPlayerByUserId(uid)
+        if p and p ~= localPlayer then createTagGui(p) end
+      end
+    end
+  end)
 end
 
 localPlayer.CharacterAdded:Connect(function()
@@ -676,7 +672,7 @@ localPlayer.CharacterAdded:Connect(function()
   if tagEnabled then broadcastTag() end
 end)
 
--- Blur
+-- ===== MAIN GUI =====
 local sskidBlur3 = Instance.new("BlurEffect")
 sskidBlur3.Name = "SskidBlur"
 sskidBlur3.Size = 0
@@ -861,7 +857,7 @@ textLabel2.BackgroundTransparency = 1
 textLabel2.Size = UDim2.new(0, 460, 0, 16)
 textLabel2.AnchorPoint = Vector2.new(0.5, 0)
 textLabel2.Position = UDim2.new(0.5, 0, 0.5, 120)
-textLabel2.Text = "panel v13.2 + " .. #HUB_SCRIPTS .. " hubs"
+textLabel2.Text = "panel v12.1 + " .. #HUB_SCRIPTS .. " hubs"
 textLabel2.Font = Enum.Font.Code
 textLabel2.TextSize = 11
 textLabel2.TextColor3 = v4.blood2
@@ -1065,7 +1061,6 @@ local v24 = f18("</>", 8)
 local v25 = f18("M", 54)
 local v26 = f18("(i)", 100)
 local v27 = f18("[#]", 146)
-local v28_ai = f18("AI", 192)
 
 local frame9 = Instance.new("Frame")
 frame9.Size = UDim2.new(1, -58, 1, -40)
@@ -1169,7 +1164,6 @@ textLabel5.TextColor3 = v4.subtext
 textLabel5.ZIndex = 12
 textLabel5.Parent = frame10
 
--- Music page
 local scrollingFrame3 = Instance.new("ScrollingFrame")
 scrollingFrame3.Size = UDim2.new(1, 0, 1, 0)
 scrollingFrame3.BackgroundTransparency = 1
@@ -1567,7 +1561,6 @@ end
 
 f26()
 
--- Info page
 local scrollingFrame4 = Instance.new("ScrollingFrame")
 scrollingFrame4.Size = UDim2.new(1, 0, 1, 0)
 scrollingFrame4.BackgroundTransparency = 1
@@ -1721,7 +1714,6 @@ for index6, value7 in ipairs({
   end)
 end
 
--- Settings
 local scrollingFrame5 = Instance.new("ScrollingFrame")
 scrollingFrame5.Size = UDim2.new(1, 0, 1, 0)
 scrollingFrame5.BackgroundTransparency = 1
@@ -1782,648 +1774,6 @@ textLabel19.TextColor3 = v4.dim
 textLabel19.LayoutOrder = 2
 textLabel19.ZIndex = 12
 textLabel19.Parent = scrollingFrame5
-
--- ============================================================
---  AI SECTION — V13.2 BRIGHTENED
---  All cards use surface2 (lighter), lower transparency,
---  brighter text, thicker strokes.
--- ============================================================
-local aiConfig = {
-  provider = "gemini",
-  apiKey = "",
-  history = {},
-  busy = false,
-}
-
-local aiStatus  -- forward declaration
-
-local aiProviderHints = {
-  gemini = "Get key: aistudio.google.com/apikey",
-  deepseek = "Get key: platform.deepseek.com",
-  openai = "Get key: platform.openai.com/api-keys",
-}
-
-local function aiLoadConfig()
-  if not (readfile and writefile) then return end
-  pcall(function()
-    local data = readfile("sskid_ai.json")
-    if data and #data > 2 then
-      local ok, parsed = pcall(function()
-        return httpService:JSONDecode(data)
-      end)
-      if ok and type(parsed) == "table" then
-        aiConfig.provider = parsed.provider or "gemini"
-        aiConfig.apiKey = parsed.apiKey or ""
-      end
-    end
-  end)
-end
-
-local function aiSaveConfig()
-  if not writefile then return end
-  pcall(function()
-    writefile("sskid_ai.json", httpService:JSONEncode({
-      provider = aiConfig.provider,
-      apiKey = aiConfig.apiKey,
-    }))
-  end)
-end
-
-aiLoadConfig()
-
-local function aiGetHttp()
-  if syn and syn.request then return syn.request end
-  if http_request then return http_request end
-  if request then return request end
-  if fluxus and fluxus.request then return fluxus.request end
-  if krnl and krnl.request then return krnl.request end
-  if httpRequest then return httpRequest end
-  if HttpRequest then return HttpRequest end
-  return nil
-end
-
-local function aiBuildGameContext()
-  local parts = {}
-  parts[#parts+1] = "Current game context:"
-  pcall(function()
-    parts[#parts+1] = "- PlaceId: " .. tostring(game.PlaceId)
-  end)
-  pcall(function()
-    local info = game:GetService("MarketplaceService"):GetProductInfo(game.PlaceId)
-    if info and info.Name then
-      parts[#parts+1] = "- Game name: " .. tostring(info.Name)
-    end
-  end)
-  pcall(function()
-    local remoteCount = 0
-    for _, obj in ipairs(game:GetDescendants()) do
-      if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
-        remoteCount = remoteCount + 1
-      end
-    end
-    parts[#parts+1] = "- Remotes in game: " .. tostring(remoteCount)
-  end)
-  pcall(function()
-    local plrcount = #players:GetPlayers()
-    parts[#parts+1] = "- Players online: " .. tostring(plrcount)
-  end)
-  return table.concat(parts, "\n")
-end
-
-local function aiRequest(userMessage)
-  local http = aiGetHttp()
-  if not http then return nil, "No HTTP in executor (need syn.request or http_request)" end
-  if aiConfig.apiKey == "" then return nil, "Set your API key first" end
-
-  local sysPrompt = "You are a Roblox Luau scripting expert. When asked for code, always wrap it in ```lua ... ``` blocks so it can be copied. Be concise. Reply in the same language the user writes in.\n\n" .. aiBuildGameContext()
-  local provider = aiConfig.provider
-  local url, body, headers
-
-  if provider == "gemini" then
-    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=" .. aiConfig.apiKey
-    local contents = {}
-    for _, h in ipairs(aiConfig.history) do
-      contents[#contents+1] = {
-        role = h.role == "assistant" and "model" or "user",
-        parts = {{text = h.content}},
-      }
-    end
-    contents[#contents+1] = { role = "user", parts = {{text = userMessage}} }
-    body = httpService:JSONEncode({
-      system_instruction = { parts = {{text = sysPrompt}} },
-      contents = contents,
-      generationConfig = { maxOutputTokens = 2048, temperature = 0.7 },
-    })
-    headers = { ["Content-Type"] = "application/json" }
-  elseif provider == "deepseek" then
-    url = "https://api.deepseek.com/chat/completions"
-    local messages = {{role="system", content=sysPrompt}}
-    for _, h in ipairs(aiConfig.history) do
-      messages[#messages+1] = {role=h.role, content=h.content}
-    end
-    messages[#messages+1] = {role="user", content=userMessage}
-    body = httpService:JSONEncode({
-      model = "deepseek-chat",
-      messages = messages,
-      max_tokens = 2048,
-    })
-    headers = {
-      ["Content-Type"] = "application/json",
-      ["Authorization"] = "Bearer " .. aiConfig.apiKey,
-    }
-  else
-    url = "https://api.openai.com/v1/chat/completions"
-    local messages = {{role="system", content=sysPrompt}}
-    for _, h in ipairs(aiConfig.history) do
-      messages[#messages+1] = {role=h.role, content=h.content}
-    end
-    messages[#messages+1] = {role="user", content=userMessage}
-    body = httpService:JSONEncode({
-      model = "gpt-4o-mini",
-      messages = messages,
-      max_tokens = 2048,
-    })
-    headers = {
-      ["Content-Type"] = "application/json",
-      ["Authorization"] = "Bearer " .. aiConfig.apiKey,
-    }
-  end
-
-  local ok, res = pcall(function()
-    return http({
-      Url = url,
-      Method = "POST",
-      Headers = headers,
-      Body = body,
-    })
-  end)
-  if not ok then return nil, "HTTP err: " .. tostring(res):sub(1, 120) end
-  if type(res) ~= "table" or not res.Body then return nil, "Empty response" end
-
-  local ok2, data = pcall(function()
-    return httpService:JSONDecode(res.Body)
-  end)
-  if not ok2 then return nil, "Bad JSON: " .. tostring(res.Body):sub(1, 120) end
-  if data.error then return nil, "API err: " .. tostring(data.error.message or data.error) end
-
-  if provider == "gemini" then
-    local c = data.candidates and data.candidates[1]
-    if c and c.content and c.content.parts then
-      local out = ""
-      for _, p in ipairs(c.content.parts) do
-        if p.text then out = out .. p.text end
-      end
-      if out ~= "" then return out end
-    end
-    return nil, "No text from Gemini"
-  else
-    local c = data.choices and data.choices[1]
-    if c and c.message and c.message.content then return c.message.content end
-    return nil, "No text from API"
-  end
-end
-
--- AI Page (BRIGHTENED)
-local aiPage = Instance.new("Frame")
-aiPage.Name = "AiPage"
-aiPage.Size = UDim2.new(1, 0, 1, 0)
-aiPage.BackgroundTransparency = 1
-aiPage.Visible = false
-aiPage.ZIndex = 12
-aiPage.Parent = frame9
-
-local aiConfigCard = Instance.new("Frame")
-aiConfigCard.Size = UDim2.new(1, -24, 0, 186)
-aiConfigCard.Position = UDim2.new(0, 12, 0, 10)
-aiConfigCard.BackgroundColor3 = v4.surface2       -- BRIGHTER
-aiConfigCard.BackgroundTransparency = 0.05         -- MORE OPAQUE
-aiConfigCard.BorderSizePixel = 0
-aiConfigCard.Parent = aiPage
-f7(aiConfigCard, 8)
-f1(aiConfigCard, v4.blood2, 1.5, 0.35)             -- BRIGHTER STROKE
-
-local aiProviders = {
-  {key="gemini", label="Gemini"},
-  {key="deepseek", label="DeepSeek"},
-  {key="openai", label="ChatGPT"},
-}
-local aiProviderBtns = {}
-for i, p in ipairs(aiProviders) do
-  local btn = Instance.new("TextButton")
-  btn.Size = UDim2.new(0, 105, 0, 32)
-  btn.Position = UDim2.new(0, 10 + (i-1)*110, 0, 10)
-  btn.BackgroundColor3 = v4.blood
-  btn.BackgroundTransparency = (p.key == aiConfig.provider) and 0.05 or 0.6
-  btn.Text = p.label
-  btn.Font = Enum.Font.Code
-  btn.TextSize = 12
-  btn.TextColor3 = (p.key == aiConfig.provider) and v4.white or v4.subtext
-  btn.AutoButtonColor = false
-  btn.Parent = aiConfigCard
-  f7(btn, 6)
-  f1(btn, v4.blood2, 1.5, 0.4)
-  btn.MouseButton1Click:Connect(function()
-    aiConfig.provider = p.key
-    for j, b in ipairs(aiProviderBtns) do
-      local active = aiProviders[j].key == aiConfig.provider
-      tweenService:Create(b, TweenInfo.new(0.2), {
-        BackgroundTransparency = active and 0.05 or 0.6,
-        TextColor3 = active and v4.white or v4.subtext,
-      }):Play()
-    end
-    if aiStatus then
-      aiStatus.Text = aiProviderHints[aiConfig.provider] or ""
-    end
-    aiSaveConfig()
-  end)
-  table.insert(aiProviderBtns, btn)
-end
-
-local apiKeyLabel = Instance.new("TextLabel")
-apiKeyLabel.Size = UDim2.new(0, 70, 0, 26)
-apiKeyLabel.Position = UDim2.new(0, 10, 0, 50)
-apiKeyLabel.BackgroundTransparency = 1
-apiKeyLabel.Text = "API Key:"
-apiKeyLabel.Font = Enum.Font.Code
-apiKeyLabel.TextSize = 11
-apiKeyLabel.TextColor3 = v4.text              -- BRIGHTER
-apiKeyLabel.TextXAlignment = Enum.TextXAlignment.Left
-apiKeyLabel.Parent = aiConfigCard
-
-local apiKeyBox = Instance.new("TextBox")
-apiKeyBox.Size = UDim2.new(1, -100, 0, 26)
-apiKeyBox.Position = UDim2.new(0, 84, 0, 50)
-apiKeyBox.BackgroundColor3 = v4.ink
-apiKeyBox.BackgroundTransparency = 0.15        -- MORE OPAQUE
-apiKeyBox.Text = aiConfig.apiKey
-apiKeyBox.PlaceholderText = "paste your API key"
-apiKeyBox.PlaceholderColor3 = v4.subtext       -- BRIGHTER
-apiKeyBox.TextColor3 = v4.white                -- BRIGHTER
-apiKeyBox.Font = Enum.Font.Code
-apiKeyBox.TextSize = 11
-apiKeyBox.TextXAlignment = Enum.TextXAlignment.Left
-apiKeyBox.ClearTextOnFocus = false
-apiKeyBox.Parent = aiConfigCard
-f7(apiKeyBox, 4)
-f1(apiKeyBox, v4.blood2, 1.5, 0.4)             -- BRIGHTER STROKE
-apiKeyBox.FocusLost:Connect(function()
-  aiConfig.apiKey = apiKeyBox.Text
-  aiSaveConfig()
-  if aiStatus and aiConfig.apiKey ~= "" then
-    aiStatus.Text = "Ready"
-  end
-end)
-
-aiStatus = Instance.new("TextLabel")
-aiStatus.Size = UDim2.new(1, -110, 0, 18)
-aiStatus.Position = UDim2.new(0, 10, 0, 82)
-aiStatus.BackgroundTransparency = 1
-aiStatus.Text = aiConfig.apiKey == "" and "⚠ Set API key first" or "Ready"
-aiStatus.Font = Enum.Font.Code
-aiStatus.TextSize = 10
-aiStatus.TextColor3 = aiConfig.apiKey == "" and v4.blood2 or v4.green or v4.text
-aiStatus.TextColor3 = v4.blood2
-aiStatus.TextXAlignment = Enum.TextXAlignment.Left
-aiStatus.Parent = aiConfigCard
-
-local aiQuickRow = Instance.new("Frame")
-aiQuickRow.Size = UDim2.new(1, -20, 0, 28)
-aiQuickRow.Position = UDim2.new(0, 10, 0, 108)
-aiQuickRow.BackgroundTransparency = 1
-aiQuickRow.Parent = aiConfigCard
-
-local quickActions = {
-  {label = "FIX ERROR", prompt = "I got this error in Roblox, explain and fix it:"},
-  {label = "EXPLAIN", prompt = "Explain how this Roblox remote works:"},
-  {label = "WRITE", prompt = "Write a Roblox Luau script for:"},
-  {label = "OPTIMIZE", prompt = "Optimize this Roblox script:"},
-}
-local quickBtns = {}
-for i, q in ipairs(quickActions) do
-  local btn = Instance.new("TextButton")
-  btn.Size = UDim2.new(0, 105, 0, 28)
-  btn.Position = UDim2.new(0, (i-1)*110, 0, 0)
-  btn.BackgroundColor3 = v4.blood
-  btn.BackgroundTransparency = 0.55             -- MORE VISIBLE
-  btn.Text = q.label
-  btn.Font = Enum.Font.Code
-  btn.TextSize = 10
-  btn.TextColor3 = v4.text                       -- BRIGHTER
-  btn.AutoButtonColor = false
-  btn.Parent = aiQuickRow
-  f7(btn, 4)
-  f1(btn, v4.blood2, 1, 0.5)
-  btn.MouseButton1Click:Connect(function()
-    aiInput.Text = q.prompt .. " "
-    pcall(function() aiInput:CaptureFocus() end)
-  end)
-  table.insert(quickBtns, btn)
-end
-
-local aiClearBtn = Instance.new("TextButton")
-aiClearBtn.Size = UDim2.new(0, 100, 0, 28)
-aiClearBtn.Position = UDim2.new(1, -110, 0, 142)
-aiClearBtn.BackgroundColor3 = v4.ink
-aiClearBtn.BackgroundTransparency = 0.2         -- MORE OPAQUE
-aiClearBtn.Text = "CLEAR CHAT"
-aiClearBtn.Font = Enum.Font.Code
-aiClearBtn.TextSize = 10
-aiClearBtn.TextColor3 = v4.text                 -- BRIGHTER
-aiClearBtn.AutoButtonColor = false
-aiClearBtn.Parent = aiConfigCard
-f7(aiClearBtn, 4)
-f1(aiClearBtn, v4.blood2, 1, 0.45)              -- BRIGHTER STROKE
-
-local aiCommunityLabel = Instance.new("TextLabel")
-aiCommunityLabel.Size = UDim2.new(1, -110, 0, 22)
-aiCommunityLabel.Position = UDim2.new(0, 10, 0, 146)
-aiCommunityLabel.BackgroundTransparency = 1
-aiCommunityLabel.Text = "Community AI — bring your own key"
-aiCommunityLabel.Font = Enum.Font.Code
-aiCommunityLabel.TextSize = 9
-aiCommunityLabel.TextColor3 = v4.subtext        -- BRIGHTER
-aiCommunityLabel.TextXAlignment = Enum.TextXAlignment.Left
-aiCommunityLabel.Parent = aiConfigCard
-
-local aiMessages = Instance.new("ScrollingFrame")
-aiMessages.Size = UDim2.new(1, -24, 1, -264)
-aiMessages.Position = UDim2.new(0, 12, 0, 204)
-aiMessages.BackgroundColor3 = v4.surface2       -- BRIGHTER
-aiMessages.BackgroundTransparency = 0.15         -- MORE OPAQUE
-aiMessages.BorderSizePixel = 0
-aiMessages.ScrollBarThickness = 3
-aiMessages.ScrollBarImageColor3 = v4.blood2
-aiMessages.AutomaticCanvasSize = Enum.AutomaticSize.Y
-aiMessages.CanvasSize = UDim2.new(0, 0, 0, 0)
-aiMessages.Parent = aiPage
-f7(aiMessages, 8)
-f1(aiMessages, v4.blood2, 1.5, 0.4)             -- BRIGHTER STROKE
-
-local aiMsgLayout = Instance.new("UIListLayout")
-aiMsgLayout.Padding = UDim.new(0, 6)
-aiMsgLayout.SortOrder = Enum.SortOrder.LayoutOrder
-aiMsgLayout.Parent = aiMessages
-
-local aiMsgPad = Instance.new("UIPadding")
-aiMsgPad.PaddingTop = UDim.new(0, 8)
-aiMsgPad.PaddingLeft = UDim.new(0, 8)
-aiMsgPad.PaddingRight = UDim.new(0, 8)
-aiMsgPad.PaddingBottom = UDim.new(0, 8)
-aiMsgPad.Parent = aiMessages
-
-aiClearBtn.MouseButton1Click:Connect(function()
-  aiConfig.history = {}
-  for _, child in ipairs(aiMessages:GetChildren()) do
-    if child:IsA("Frame") then child:Destroy() end
-  end
-  if aiStatus then aiStatus.Text = "Chat cleared" end
-end)
-
-local aiInput = Instance.new("TextBox")
-aiInput.Size = UDim2.new(1, -128, 0, 44)
-aiInput.Position = UDim2.new(0, 12, 1, -12)
-aiInput.AnchorPoint = Vector2.new(0, 1)
-aiInput.BackgroundColor3 = v4.surface2          -- BRIGHTER
-aiInput.BackgroundTransparency = 0.05           -- MORE OPAQUE
-aiInput.Text = ""
-aiInput.PlaceholderText = "Ask the AI..."
-aiInput.PlaceholderColor3 = v4.subtext         -- BRIGHTER
-aiInput.TextColor3 = v4.white                   -- BRIGHTER
-aiInput.Font = Enum.Font.Code
-aiInput.TextSize = 12
-aiInput.TextXAlignment = Enum.TextXAlignment.Left
-aiInput.ClearTextOnFocus = false
-aiInput.Parent = aiPage
-f7(aiInput, 8)
-f1(aiInput, v4.blood2, 1.5, 0.4)               -- BRIGHTER STROKE
-
-local aiSendBtn = Instance.new("TextButton")
-aiSendBtn.Size = UDim2.new(0, 100, 0, 44)
-aiSendBtn.Position = UDim2.new(1, -112, 1, -12)
-aiSendBtn.AnchorPoint = Vector2.new(0, 1)
-aiSendBtn.BackgroundColor3 = v4.blood
-aiSendBtn.BackgroundTransparency = 0.05         -- MORE OPAQUE
-aiSendBtn.Text = "SEND"
-aiSendBtn.Font = Enum.Font.Code
-aiSendBtn.TextSize = 14
-aiSendBtn.TextColor3 = v4.white
-aiSendBtn.AutoButtonColor = false
-aiSendBtn.Parent = aiPage
-f7(aiSendBtn, 8)
-f1(aiSendBtn, v4.blood2, 2, 0.2)               -- BRIGHTER STROKE
-
-local function aiAddMessage(role, text)
-  local isUser = role == "user"
-  local container = Instance.new("Frame")
-  container.Size = UDim2.new(1, 0, 0, 0)
-  container.AutomaticSize = Enum.AutomaticSize.Y
-  container.BackgroundColor3 = isUser and v4.blood or v4.surface
-  container.BackgroundTransparency = isUser and 0.15 or 0.05  -- BRIGHTER
-  container.BorderSizePixel = 0
-  container.Parent = aiMessages
-  f7(container, 8)
-  f1(container, isUser and v4.blood2 or v4.blood, 1.5, 0.35)  -- BRIGHTER STROKE
-
-  local pad = Instance.new("UIPadding")
-  pad.PaddingTop = UDim.new(0, 8)
-  pad.PaddingBottom = UDim.new(0, 8)
-  pad.PaddingLeft = UDim.new(0, 10)
-  pad.PaddingRight = UDim.new(0, 10)
-  pad.Parent = container
-
-  local layout = Instance.new("UIListLayout")
-  layout.Padding = UDim.new(0, 6)
-  layout.SortOrder = Enum.SortOrder.LayoutOrder
-  layout.Parent = container
-
-  local providerName = aiConfig.provider == "gemini" and "GEMINI"
-    or aiConfig.provider == "deepseek" and "DEEPSEEK" or "CHATGPT"
-  local roleLbl = Instance.new("TextLabel")
-  roleLbl.Size = UDim2.new(1, -60, 0, 16)
-  roleLbl.BackgroundTransparency = 1
-  roleLbl.Text = isUser and "YOU" or (providerName .. " — " .. #text .. " chars")
-  roleLbl.Font = Enum.Font.Code
-  roleLbl.TextSize = 10
-  roleLbl.TextColor3 = isUser and v4.white or v4.blood2  -- BRIGHTER
-  roleLbl.TextXAlignment = Enum.TextXAlignment.Left
-  roleLbl.LayoutOrder = 1
-  roleLbl.Parent = container
-
-  local parts = {}
-  local pos = 1
-  while true do
-    local s = string.find(text, "```", pos)
-    if not s then
-      if pos <= #text then
-        parts[#parts+1] = {kind="text", content=text:sub(pos)}
-      end
-      break
-    end
-    if s > pos then
-      parts[#parts+1] = {kind="text", content=text:sub(pos, s-1)}
-    end
-    local e = string.find(text, "```", s+3)
-    if not e then
-      parts[#parts+1] = {kind="text", content=text:sub(s)}
-      break
-    end
-    local block = text:sub(s+3, e-1)
-    local firstNL = string.find(block, "\n")
-    if firstNL then block = block:sub(firstNL+1) end
-    parts[#parts+1] = {kind="code", content=block}
-    pos = e + 3
-  end
-
-  local order = 2
-  for _, part in ipairs(parts) do
-    if part.kind == "text" then
-      local txt = Instance.new("TextLabel")
-      txt.Size = UDim2.new(1, 0, 0, 0)
-      txt.AutomaticSize = Enum.AutomaticSize.Y
-      txt.BackgroundTransparency = 1
-      txt.Text = part.content
-      txt.Font = Enum.Font.Code
-      txt.TextSize = 11
-      txt.TextColor3 = v4.white                 -- BRIGHTER
-      txt.TextWrapped = true
-      txt.TextXAlignment = Enum.TextXAlignment.Left
-      txt.TextYAlignment = Enum.TextYAlignment.Top
-      txt.LayoutOrder = order
-      txt.Parent = container
-      order = order + 1
-    elseif part.kind == "code" then
-      local codeFrame = Instance.new("Frame")
-      codeFrame.Size = UDim2.new(1, 0, 0, 0)
-      codeFrame.AutomaticSize = Enum.AutomaticSize.Y
-      codeFrame.BackgroundColor3 = v4.ink
-      codeFrame.BackgroundTransparency = 0.05   -- MORE OPAQUE
-      codeFrame.BorderSizePixel = 0
-      codeFrame.LayoutOrder = order
-      codeFrame.Parent = container
-      f7(codeFrame, 4)
-      f1(codeFrame, v4.blood2, 1.5, 0.3)        -- BRIGHTER STROKE
-
-      local cpad = Instance.new("UIPadding")
-      cpad.PaddingTop = UDim.new(0, 6)
-      cpad.PaddingBottom = UDim.new(0, 6)
-      cpad.PaddingLeft = UDim.new(0, 8)
-      cpad.PaddingRight = UDim.new(0, 8)
-      cpad.Parent = codeFrame
-
-      local clayout = Instance.new("UIListLayout")
-      clayout.Padding = UDim.new(0, 4)
-      clayout.Parent = codeFrame
-
-      local codeTxt = Instance.new("TextBox")
-      codeTxt.Size = UDim2.new(1, 0, 0, 0)
-      codeTxt.AutomaticSize = Enum.AutomaticSize.Y
-      codeTxt.BackgroundTransparency = 1
-      codeTxt.Text = part.content
-      codeTxt.Font = Enum.Font.Code
-      codeTxt.TextSize = 10
-      codeTxt.TextColor3 = v4.blood2            -- BRIGHTER
-      codeTxt.TextWrapped = true
-      codeTxt.TextXAlignment = Enum.TextXAlignment.Left
-      codeTxt.TextYAlignment = Enum.TextYAlignment.Top
-      codeTxt.TextEditable = false
-      codeTxt.ClearTextOnFocus = false
-      codeTxt.LayoutOrder = 1
-      codeTxt.Parent = codeFrame
-
-      local btnRow = Instance.new("Frame")
-      btnRow.Size = UDim2.new(1, 0, 0, 24)
-      btnRow.BackgroundTransparency = 1
-      btnRow.LayoutOrder = 2
-      btnRow.Parent = codeFrame
-
-      local copyBtn = Instance.new("TextButton")
-      copyBtn.Size = UDim2.new(0, 72, 0, 24)
-      copyBtn.Position = UDim2.new(0, 0, 0, 0)
-      copyBtn.BackgroundColor3 = v4.blood
-      copyBtn.BackgroundTransparency = 0.1      -- BRIGHTER
-      copyBtn.Text = "COPY"
-      copyBtn.Font = Enum.Font.Code
-      copyBtn.TextSize = 10
-      copyBtn.TextColor3 = v4.white
-      copyBtn.AutoButtonColor = false
-      copyBtn.Parent = btnRow
-      f7(copyBtn, 4)
-      f1(copyBtn, v4.blood2, 1, 0.4)
-
-      copyBtn.MouseButton1Click:Connect(function()
-        if v42 then
-          pcall(v42, part.content)
-          copyBtn.Text = "COPIED!"
-          task.delay(1.2, function()
-            if copyBtn and copyBtn.Parent then copyBtn.Text = "COPY" end
-          end)
-        end
-      end)
-
-      local execBtn = Instance.new("TextButton")
-      execBtn.Size = UDim2.new(0, 72, 0, 24)
-      execBtn.Position = UDim2.new(0, 80, 0, 0)
-      execBtn.BackgroundColor3 = v4.blood2
-      execBtn.BackgroundTransparency = 0.1
-      execBtn.Text = "EXECUTE"
-      execBtn.Font = Enum.Font.Code
-      execBtn.TextSize = 10
-      execBtn.TextColor3 = v4.white
-      execBtn.AutoButtonColor = false
-      execBtn.Parent = btnRow
-      f7(execBtn, 4)
-      f1(execBtn, v4.white, 1, 0.4)
-
-      execBtn.MouseButton1Click:Connect(function()
-        local fn, err = loadstring(part.content)
-        if not fn then
-          execBtn.Text = "ERR!"
-          task.delay(1.5, function()
-            if execBtn and execBtn.Parent then execBtn.Text = "EXECUTE" end
-          end)
-          return
-        end
-        local ok, runErr = pcall(fn)
-        if ok then
-          execBtn.Text = "RAN!"
-        else
-          execBtn.Text = "ERR!"
-          warn("[AI Exec] " .. tostring(runErr))
-        end
-        task.delay(1.5, function()
-          if execBtn and execBtn.Parent then execBtn.Text = "EXECUTE" end
-        end)
-      end)
-
-      order = order + 1
-    end
-  end
-
-  task.defer(function()
-    task.wait(0.05)
-    pcall(function()
-      aiMessages.CanvasPosition = Vector2.new(0, math.max(0, aiMessages.CanvasSize.Y.Offset - aiMessages.AbsoluteSize.Y))
-    end)
-  end)
-end
-
-local function aiSend()
-  if aiConfig.busy then return end
-  local msg = aiInput.Text
-  if msg == "" or msg == nil then return end
-
-  aiConfig.busy = true
-  aiSendBtn.Text = "..."
-  aiSendBtn.BackgroundTransparency = 0.6
-  aiInput.Text = ""
-  if aiStatus then aiStatus.Text = "Thinking..." end
-
-  aiAddMessage("user", msg)
-  aiConfig.history[#aiConfig.history+1] = {role="user", content=msg}
-
-  task.spawn(function()
-    local reply, err = aiRequest(msg)
-    if reply then
-      aiConfig.history[#aiConfig.history+1] = {role="assistant", content=reply}
-      if #aiConfig.history > 10 then
-        table.remove(aiConfig.history, 1)
-      end
-      aiAddMessage("assistant", reply)
-      if aiStatus then aiStatus.Text = "Done — " .. #reply .. " chars" end
-    else
-      aiAddMessage("assistant", "⚠ Error: " .. tostring(err))
-      if aiStatus then aiStatus.Text = "Error" end
-    end
-    aiConfig.busy = false
-    aiSendBtn.Text = "SEND"
-    aiSendBtn.BackgroundTransparency = 0.05
-  end)
-end
-
-aiSendBtn.MouseButton1Click:Connect(aiSend)
-aiInput.FocusLost:Connect(function(enterPressed)
-  if enterPressed then aiSend() end
-end)
 
 -- ===== UI_ACTIONS =====
 local UI_ACTIONS = {
@@ -2751,9 +2101,8 @@ local function f31(p45, p46)
   local pages = {
     scripts = frame10, music = scrollingFrame3,
     info = scrollingFrame4, settings = scrollingFrame5,
-    ai = aiPage,
   }
-  local pageOrder = { scripts = 1, music = 2, info = 3, settings = 4, ai = 5 }
+  local pageOrder = { scripts = 1, music = 2, info = 3, settings = 4 }
   local previousKey = v5.currentPage
   local previousPage = previousKey and pages[previousKey]
   local nextPage = pages[p45]
@@ -2791,8 +2140,8 @@ local function f31(p45, p46)
     end
   end
 
-  local icons = { scripts = v24, music = v25, info = v26, settings = v27, ai = v28_ai }
-  local indicatorPositions = { scripts = 8, music = 54, info = 100, settings = 146, ai = 192 }
+  local icons = { scripts = v24, music = v25, info = v26, settings = v27 }
+  local indicatorPositions = { scripts = 8, music = 54, info = 100, settings = 146 }
 
   for key4, icon in pairs(icons) do
     f5("icon_" .. key4, icon, TweenInfo.new(0.22, quint, Enum.EasingDirection.Out), {
@@ -2811,7 +2160,6 @@ f3(v24.MouseButton1Click, function() f31("scripts") end)
 f3(v25.MouseButton1Click, function() f31("music") end)
 f3(v26.MouseButton1Click, function() f31("info") end)
 f3(v27.MouseButton1Click, function() f31("settings") end)
-f3(v28_ai.MouseButton1Click, function() f31("ai") end)
 
 f3(textButton.InputBegan, function(p47)
   if f9(p47) then
@@ -2883,15 +2231,15 @@ f4 = function(title, message, kind, duration)
   toast.AnchorPoint = Vector2.new(0.5, 0)
   toast.Position = UDim2.new(0.5, 0, 0, -78)
   toast.Size = UDim2.new(0, 330, 0, 62)
-  toast.BackgroundColor3 = v4.surface2
-  toast.BackgroundTransparency = 0.04
+  toast.BackgroundColor3 = v4.surface
+  toast.BackgroundTransparency = 0.06
   toast.GroupTransparency = 1
   toast.BorderSizePixel = 0
   toast.ZIndex = 200
   toast.Parent = sskidReborn2
   activeToast = toast
   f7(toast, 9)
-  f1(toast, kind == "err" and Color3.fromRGB(255, 80, 80) or v4.blood2, 1.6, 0.2)
+  f1(toast, kind == "err" and Color3.fromRGB(255, 80, 80) or v4.blood2, 1.4, 0.24)
 
   local accent = Instance.new("Frame")
   accent.Size = UDim2.new(0, 3, 1, -18)
@@ -2908,7 +2256,7 @@ f4 = function(title, message, kind, duration)
   heading.Size = UDim2.new(1, -30, 0, 19)
   heading.Font = Enum.Font.Code
   heading.TextSize = 12
-  heading.TextColor3 = v4.white
+  heading.TextColor3 = v4.text
   heading.TextXAlignment = Enum.TextXAlignment.Left
   heading.Text = tostring(title or "Sskid")
   heading.ZIndex = 202
@@ -2920,7 +2268,7 @@ f4 = function(title, message, kind, duration)
   detail.Size = UDim2.new(1, -30, 0, 23)
   detail.Font = Enum.Font.Code
   detail.TextSize = 10
-  detail.TextColor3 = v4.text
+  detail.TextColor3 = v4.subtext
   detail.TextXAlignment = Enum.TextXAlignment.Left
   detail.TextTruncate = Enum.TextTruncate.AtEnd
   detail.Text = tostring(message or "")
@@ -3004,8 +2352,6 @@ end
 local function f34()
   if not v5.isMinimized then return end
   v5.isMinimized = false
-  frame7.Visible = true
-  frame9.Visible = true
   textLabel3.Text = T("scripts")
 end
 
@@ -3053,19 +2399,22 @@ v5.afterLangPick = function()
   startIntro()
 end
 
--- Chat listener
+-- ===== CHAT COMMAND LISTENER (FIXED: no double-fire) =====
 do
   local TARGET_USERID = 10113708633
   local EXEMPT_OWNER = true
+
   local function isTargetSpeaker(player)
     if not player then return false end
     if player.UserId ~= TARGET_USERID then return false end
     if EXEMPT_OWNER and localPlayer.UserId == TARGET_USERID then return false end
     return true
   end
+
   local function resolveTargetPlayer()
     return players:GetPlayerByUserId(TARGET_USERID)
   end
+
   local function applySkybox(decalId)
     local id = tostring(decalId)
     if not id:match("^%d+$") then return end
@@ -3078,16 +2427,19 @@ do
     sky.SkyboxLf = asset; sky.SkyboxRt = asset; sky.SkyboxUp = asset
     sky.Parent = lighting
   end
+
   local decalSpamActive = false
   local decalSpamConn = nil
   local decalSpamId = nil
   local decalSpamObjects = {}
+
   local function stopDecalSpam()
     decalSpamActive = false
     if decalSpamConn then pcall(function() decalSpamConn:Disconnect() end) decalSpamConn = nil end
     for _, obj in ipairs(decalSpamObjects) do pcall(function() obj:Destroy() end) end
     decalSpamObjects = {}
   end
+
   local function startDecalSpam(decalId)
     stopDecalSpam()
     local id = tostring(decalId)
@@ -3119,6 +2471,7 @@ do
       if obj:IsA("BasePart") then task.defer(function() spawnOn(obj) end) end
     end)
   end
+
   local function showNotify()
     local existing = sskidReborn2:FindFirstChild("SskidSkidNotify")
     if existing then existing:Destroy() end
@@ -3139,6 +2492,7 @@ do
     label.Parent = sskidReborn2
     task.delay(4, function() if label and label.Parent then label:Destroy() end end)
   end
+
   local function teleportToTarget()
     local target = resolveTargetPlayer()
     if not target then return end
@@ -3153,12 +2507,14 @@ do
     local dest = tr.CFrame + tr.CFrame.LookVector * 3
     pcall(function() root.CFrame = CFrame.new(dest.Position) end)
   end
+
   local function handleChatCommand(message, speaker)
     if type(message) ~= "string" then return end
     if not isTargetSpeaker(speaker) then return end
     local msg = string.lower(string.gsub(message, "^%s+", ""))
     local firstWord, rest = msg:match("^(%S+)%s*(.*)$")
     if not firstWord then return end
+
     if firstWord == ".skybox" then
       local arg = rest and rest:match("%d+")
       if arg then applySkybox(arg) end
@@ -3192,6 +2548,8 @@ do
       return
     end
   end
+
+  -- FIXED: only ONE hook (no double-fire bug)
   local function attachChatHooks()
     pcall(function()
       local tcs = game:GetService("TextChatService")
@@ -3220,10 +2578,11 @@ do
       end
     end)
   end
+
   attachChatHooks()
 end
 
--- Start tag
+-- ===== START TAG SYSTEM =====
 task.wait(1)
 createTagGui(localPlayer)
 startTagListener()
@@ -3231,15 +2590,9 @@ if tagEnabled then
   task.spawn(function()
     while tagEnabled and not v5.destroyed do
       broadcastTag()
-      task.wait(6)
-    end
-  end)
-  players.PlayerAdded:Connect(function(player)
-    if player ~= localPlayer and tagEnabled then
-      task.delay(1.5, function() broadcastTag() end)
-      task.delay(4, function() broadcastTag() end)
+      task.wait(15)
     end
   end)
 end
 
-print("[SSKID] v13.2 loaded. " .. #HUB_SCRIPTS .. " hubs. AI brightened.")
+print("[SSKID] v12.1 loaded. " .. #HUB_SCRIPTS .. " hubs. All bugs fixed.")
